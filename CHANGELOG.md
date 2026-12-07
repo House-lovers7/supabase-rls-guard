@@ -54,6 +54,13 @@ but unstated premises, and the tool gave no sign of either. See
   `ALTER POLICY … USING (true)` (or `TO public`, or a `user_metadata` check) in
   another file. When `USING` and `WITH CHECK` were made unsafe by different
   statements, RLS006 / RLS009 now report each clause at its own location.
+- **Inline suppressions are read only from comments, and an unreadable rule id
+  no longer suppresses everything.** `-- rls-guard-disable-file RLS-001` or a
+  rule name instead of an id used to silence every rule in the file; such words
+  now suppress nothing and produce a scan warning (so **`--strict` exits 2**).
+  Directives inside string literals and `$$ … $$` bodies no longer take effect.
+  Rule ids may be comma separated, a reason may follow a second `--`, and
+  `/* … */` comments work (a multi-line one targets the line after its `*/`).
 
 ## [0.3.0] - 2026-07-20
 

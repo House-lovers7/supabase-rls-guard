@@ -22,9 +22,22 @@ export interface DollarBody {
   end: number
 }
 
+/**
+ * The text of one `-- …` or `/* … *\/` comment, excluding the delimiters (`--`,
+ * the line-ending newline, `/*`, `*\/`).
+ */
+export interface CommentSpan {
+  /** Offset of the first character after the opening delimiter. */
+  start: number
+  /** Offset of the closing delimiter (or end of file when unterminated). */
+  end: number
+}
+
 export interface LexResult {
   statements: RawStatement[]
   dollarBodies: DollarBody[]
+  /** Comments outside string literals and dollar-quoted bodies, in file order. */
+  comments: CommentSpan[]
 }
 
 const DOLLAR_OPEN = /^\$([A-Za-z_]\w*)?\$/
@@ -38,6 +51,7 @@ const DOLLAR_OPEN = /^\$([A-Za-z_]\w*)?\$/
 export function lexSql(content: string): LexResult {
   const result: RawStatement[] = []
   const dollarBodies: DollarBody[] = []
+  const comments: CommentSpan[] = []
   const n = content.length
   let i = 0
   let stmtStart = 0
@@ -46,6 +60,7 @@ export function lexSql(content: string): LexResult {
   let inBlockComment = false
   let dollarTag: string | null = null
   let dollarBodyStart = 0
+  let commentStart = 0
 
   const push = (end: number) => {
     const text = content.slice(stmtStart, end)
@@ -57,13 +72,17 @@ export function lexSql(content: string): LexResult {
     const c2 = content[i + 1]
 
     if (inLineComment) {
-      if (c === '\n') inLineComment = false
+      if (c === '\n') {
+        inLineComment = false
+        comments.push({ start: commentStart, end: i })
+      }
       i++
       continue
     }
     if (inBlockComment) {
       if (c === '*' && c2 === '/') {
         inBlockComment = false
+        comments.push({ start: commentStart, end: i })
         i += 2
         continue
       }
@@ -95,11 +114,13 @@ export function lexSql(content: string): LexResult {
     if (c === '-' && c2 === '-') {
       inLineComment = true
       i += 2
+      commentStart = i
       continue
     }
     if (c === '/' && c2 === '*') {
       inBlockComment = true
       i += 2
+      commentStart = i
       continue
     }
     if (c === "'") {
@@ -129,9 +150,11 @@ export function lexSql(content: string): LexResult {
 
   // An unterminated body still hides everything after the opening tag.
   if (dollarTag) dollarBodies.push({ start: dollarBodyStart, end: n })
+  // A comment running to end of file (no trailing newline / no closing `*/`).
+  if (inLineComment || inBlockComment) comments.push({ start: commentStart, end: n })
 
   push(n)
-  return { statements: result, dollarBodies }
+  return { statements: result, dollarBodies, comments }
 }
 
 export function splitStatements(content: string): RawStatement[] {

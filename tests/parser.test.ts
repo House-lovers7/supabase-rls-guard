@@ -31,6 +31,15 @@ select 2;`
   })
 })
 
+describe('lexSql comments', () => {
+  it('records comment bodies without delimiters, skipping strings and $$ bodies', () => {
+    const sql =
+      "select '-- not a comment';\n-- real\nselect 1; /* block */\ndo $$ begin -- inside\nend $$;"
+    const texts = lexSql(sql).comments.map((c) => sql.slice(c.start, c.end))
+    expect(texts).toEqual([' real', ' block '])
+  })
+})
+
 describe('lexSql dollar-quoted bodies', () => {
   it('records the body of $$ and $tag$ blocks, excluding the tags', () => {
     const sql = `do $$ begin perform 1; end $$;

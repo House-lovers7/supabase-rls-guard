@@ -2,7 +2,7 @@ import { type ConfigOverrides, loadConfig } from '../config/load.js'
 import { type FileSuppressions, isSuppressed, parseSuppressions } from '../config/suppressions.js'
 import { detectDynamicRlsDdl } from '../parser/dynamic-ddl.js'
 import { type BackendChoice, parseSql } from '../parser/index.js'
-import { evaluateRules } from '../rules/registry.js'
+import { ALL_RULES, evaluateRules } from '../rules/registry.js'
 import { discover } from './discover.js'
 import { foldStatements } from './schema-state.js'
 import {
@@ -80,13 +80,19 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
   const allStatements: Statement[] = []
   const suppressions = new Map<string, FileSuppressions>()
   const warnings: string[] = [...config.warnings, ...discoverWarnings]
+  // Built here, not in suppressions.ts, so config/ does not import rules/.
+  const knownIds: ReadonlySet<string> = new Set(ALL_RULES.map((r) => r.id))
 
   // Parse sequentially: the libpg-query WASM instance is shared and not
   // re-entrant, and we must keep statements in file (application) order anyway.
   for (const file of files) {
     const parsed = await parseSql(file.content, file.rel, options.backend)
     allStatements.push(...parsed.statements)
-    suppressions.set(file.rel, parseSuppressions(file.content))
+    const sup = parseSuppressions(file.content, knownIds)
+    suppressions.set(file.rel, sup)
+    for (const problem of sup.problems) {
+      warnings.push(`${file.rel}:${problem.line}: ${problem.message}`)
+    }
     for (const err of parsed.errors) warnings.push(`${err.file}: ${err.message}`)
     // Runs on the raw text, so both backends report the same blind spot.
     warnings.push(...detectDynamicRlsDdl(file.content, file.rel))
