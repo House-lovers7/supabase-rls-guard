@@ -318,3 +318,17 @@ describe('policy findings point at the statement that set the risky clause', () 
     expect(hits[0]?.loc.file).toBe('002.sql')
   })
 })
+
+describe('inline suppression directives', () => {
+  it('reports a malformed rule id as a warning instead of suppressing everything', async () => {
+    await withTmpDir(async (dir) => {
+      await writeFile(
+        join(dir, '001.sql'),
+        '-- rls-guard-disable-next-line RLS-001\ncreate table public.t (id int);\n',
+      )
+      const result = await scan({ path: dir })
+      expect(result.findings.some((f) => f.ruleId === 'RLS001')).toBe(true)
+      expect(result.warnings.filter((w) => w.startsWith('001.sql:1:'))).toHaveLength(1)
+    })
+  })
+})

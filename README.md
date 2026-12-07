@@ -268,7 +268,15 @@ root. All fields are optional:
 create table public.intentionally_public (id int);
 
 -- rls-guard-disable-file RLS011
+
+-- rls-guard-disable-next-line RLS001, RLS004 -- reason: public lookup table
+/* rls-guard-disable-next-line RLS001 */
 ```
+
+Rule ids may be separated by spaces or commas; anything after a second `--` is a
+reason and is ignored. Block comments (`/* … */`) work too. A word that is not a
+known rule id (e.g. `RLS-001` or a rule name) suppresses nothing and is reported
+as a scan warning. Directives inside string literals or `$$ … $$` bodies are ignored.
 
 ## Use as a library
 
