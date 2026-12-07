@@ -322,7 +322,17 @@ function applyStatement(state: SchemaState, stmt: Statement): void {
     }
     case 'dropTable': {
       const table = state.tables.get(tableKey(stmt.schema, stmt.name))
-      if (table) table.dropped = true
+      if (table) {
+        // PostgreSQL drops the table's policies and grants with it, so a later
+        // CREATE TABLE (with or without IF NOT EXISTS) starts from nothing.
+        table.dropped = true
+        table.created = false
+        table.rlsEnabled = false
+        table.rlsForced = false
+        table.columns = []
+        table.policies = []
+        table.grants = []
+      }
       break
     }
     case 'dropView': {

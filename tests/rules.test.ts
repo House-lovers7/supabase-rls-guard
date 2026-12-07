@@ -583,3 +583,41 @@ describe('parser parity', () => {
     expect([...a].sort()).toEqual([...b].sort())
   })
 })
+
+describe('DROP TABLE then CREATE TABLE again', () => {
+  it('the re-created table does not inherit RLS or policies from the dropped one', async () => {
+    const f = await analyze(
+      [
+        'create table public.t (id uuid); alter table public.t enable row level security;',
+        'create policy p on public.t for select to authenticated using (auth.uid() = id);',
+        'drop table public.t;',
+        'create table public.t (id uuid);',
+      ].join('\n'),
+    )
+    expect(hasRule(f, 'RLS001')).toBe(true)
+    expect(hasRule(f, 'RLS003')).toBe(false)
+  })
+  it('CREATE TABLE IF NOT EXISTS after DROP creates a live table', async () => {
+    const f = await analyze(
+      'create table public.t (id int); drop table public.t; create table if not exists public.t (id int);',
+    )
+    expect(hasRule(f, 'RLS001')).toBe(true)
+  })
+  it('the re-created table does not inherit table-level grants', async () => {
+    const f = await analyze(
+      'create table public.t (id uuid); grant select on public.t to anon; drop table public.t; create table public.t (id uuid);',
+    )
+    expect(hasRule(f, 'RLS005')).toBe(false)
+  })
+  it('the re-created table still receives ALTER DEFAULT PRIVILEGES grants', async () => {
+    const f = await analyze(
+      [
+        'alter default privileges in schema public grant select on tables to anon;',
+        'create table public.t (id uuid); revoke select on public.t from anon;',
+        'drop table public.t;',
+        'create table public.t (id uuid);',
+      ].join('\n'),
+    )
+    expect(hasRule(f, 'RLS005')).toBe(true)
+  })
+})
