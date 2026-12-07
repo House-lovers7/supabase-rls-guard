@@ -61,6 +61,9 @@ but unstated premises, and the tool gave no sign of either. See
   Directives inside string literals and `$$ … $$` bodies no longer take effect.
   Rule ids may be comma separated, a reason may follow a second `--`, and
   `/* … */` comments work (a multi-line one targets the line after its `*/`).
+- **`docs/rules.md` no longer says `exposedSchemas` silences RLS006.** RLS006
+  has always checked policies in every schema; the tuning section now lists
+  which rules `exposedSchemas` limits.
 
 ## [0.3.0] - 2026-07-20
 

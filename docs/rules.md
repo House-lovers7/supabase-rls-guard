@@ -217,6 +217,10 @@ dashboard advisor for those after deploy.
 
 - `publicTables` — allowlist tables that are intentionally world-readable.
 - `exposedSchemas` — change which schemas are considered API-exposed (default
-  `["public"]`). Tables in non-exposed schemas never trigger RLS001/006.
+  `["public"]`). The table, view and function rules (RLS001, RLS002, RLS004,
+  RLS005, RLS010, RLS011, RLS012, RLS014, RLS015) only look at exposed schemas.
+  The policy rules (RLS006 and the other policy checks), RLS003 and RLS018 check
+  every schema; use `publicTables` for a table whose always-true policy is
+  intended.
 - `disabledRules` / `severity` — turn rules off or re-level them.
 - Inline `-- rls-guard-disable-next-line RLS0NN` comments for one-off exceptions.
