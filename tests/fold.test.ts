@@ -58,3 +58,21 @@ describe('schema folding across migrations', () => {
     expect(state.tables.get(tableKey('public', 't'))?.policies).toHaveLength(0)
   })
 })
+
+describe('DROP TABLE clears table state', () => {
+  it('drops RLS flags, columns, policies and grants with the table', async () => {
+    const stmts = await statementsOf(
+      'create table public.t (id int); alter table public.t enable row level security; alter table public.t force row level security;',
+      'create policy p on public.t for select to authenticated using (true); grant select on public.t to anon;',
+      'drop table public.t;',
+    )
+    const t = foldStatements(stmts, ['public']).tables.get(tableKey('public', 't'))
+    expect(t?.dropped).toBe(true)
+    expect(t?.created).toBe(false)
+    expect(t?.rlsEnabled).toBe(false)
+    expect(t?.rlsForced).toBe(false)
+    expect(t?.columns).toHaveLength(0)
+    expect(t?.policies).toHaveLength(0)
+    expect(t?.grants).toHaveLength(0)
+  })
+})

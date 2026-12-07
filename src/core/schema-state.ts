@@ -251,9 +251,11 @@ function applyStatement(state: SchemaState, stmt: Statement): void {
       } else {
         const defaultPrivileges: DefaultPrivilegeState[] = []
         for (const dp of state.defaultPrivileges) {
+          // Global (no IN SCHEMA) and per-schema defaults are separate entries in
+          // PostgreSQL: a per-schema REVOKE cannot take away a global grant.
           const sameScope =
             (dp.schemas.length === 0 && stmt.schemas.length === 0) ||
-            dp.schemas.every((s) => stmt.schemas.includes(s))
+            (dp.schemas.length > 0 && dp.schemas.every((s) => stmt.schemas.includes(s)))
           if (!sameScope) {
             defaultPrivileges.push(dp)
             continue
@@ -322,7 +324,17 @@ function applyStatement(state: SchemaState, stmt: Statement): void {
     }
     case 'dropTable': {
       const table = state.tables.get(tableKey(stmt.schema, stmt.name))
-      if (table) table.dropped = true
+      if (table) {
+        // PostgreSQL drops the table's policies and grants with it, so a later
+        // CREATE TABLE (with or without IF NOT EXISTS) starts from nothing.
+        table.dropped = true
+        table.created = false
+        table.rlsEnabled = false
+        table.rlsForced = false
+        table.columns = []
+        table.policies = []
+        table.grants = []
+      }
       break
     }
     case 'dropView': {
