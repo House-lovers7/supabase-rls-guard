@@ -125,6 +125,12 @@ describe('RLS006 rls_policy_always_true', () => {
     )
     expect(hasRule(f, 'RLS006')).toBe(true)
   })
+  it('reports one finding when one statement makes USING and WITH CHECK always true', async () => {
+    const f = await analyze(
+      'create table public.t (id int); alter table public.t enable row level security; create policy p on public.t for update to anon using (true) with check (true);',
+    )
+    expect(f.filter((x) => x.ruleId === 'RLS006')).toHaveLength(1)
+  })
 })
 
 describe('RLS007 policy_missing_to_role', () => {

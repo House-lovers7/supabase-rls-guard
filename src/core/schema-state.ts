@@ -197,7 +197,8 @@ function applyStatement(state: SchemaState, stmt: Statement): void {
       const table = getOrCreateTable(state, p.schema, p.table, stmt.loc)
       // Replace a same-named policy (e.g. drop+recreate folded together).
       table.policies = table.policies.filter((existing) => existing.name !== p.name)
-      table.policies.push(p)
+      // Copy: a later ALTER POLICY patches the folded state, not the parsed statement.
+      table.policies.push({ ...p })
       break
     }
     case 'dropPolicy': {
@@ -211,9 +212,20 @@ function applyStatement(state: SchemaState, stmt: Statement): void {
       const table = state.tables.get(tableKey(stmt.schema, stmt.table))
       const policy = table?.policies.find((p) => p.name === stmt.name)
       if (!policy) break
-      if (stmt.roles !== undefined) policy.roles = stmt.roles
-      if (stmt.usingExpr !== undefined) policy.usingExpr = stmt.usingExpr
-      if (stmt.checkExpr !== undefined) policy.checkExpr = stmt.checkExpr
+      // Record where each clause was last set so findings (and suppressions)
+      // land on the statement that introduced the risk; `loc` stays the CREATE.
+      if (stmt.roles !== undefined) {
+        policy.roles = stmt.roles
+        policy.rolesLoc = stmt.loc
+      }
+      if (stmt.usingExpr !== undefined) {
+        policy.usingExpr = stmt.usingExpr
+        policy.usingLoc = stmt.loc
+      }
+      if (stmt.checkExpr !== undefined) {
+        policy.checkExpr = stmt.checkExpr
+        policy.checkLoc = stmt.loc
+      }
       Object.assign(policy, aggregateExprs(policy.usingExpr, policy.checkExpr))
       break
     }

@@ -76,3 +76,16 @@ describe('DROP TABLE clears table state', () => {
     expect(t?.grants).toHaveLength(0)
   })
 })
+
+describe('ALTER POLICY does not mutate the parsed CREATE POLICY statement', () => {
+  it('leaves the CREATE statement policy untouched', async () => {
+    const stmts = await statementsOf(
+      'create table public.t (id int); alter table public.t enable row level security;\ncreate policy p on public.t for select to authenticated using (auth.uid() is not null);',
+      'alter policy p on public.t using (true);',
+    )
+    const state = foldStatements(stmts, ['public'])
+    expect(state.tables.get(tableKey('public', 't'))?.policies[0]?.usingAlwaysTrue).toBe(true)
+    const create = stmts.find((s) => s.kind === 'createPolicy')
+    expect(create?.kind === 'createPolicy' && create.policy.usingAlwaysTrue).toBe(false)
+  })
+})
