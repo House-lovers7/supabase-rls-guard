@@ -44,6 +44,10 @@ but unstated premises, and the tool gave no sign of either. See
   that had none; and `CREATE TABLE IF NOT EXISTS` after the drop was treated as
   a no-op, leaving the table dropped and unchecked. `ALTER DEFAULT PRIVILEGES`
   grants still apply to the re-created table.
+- **A per-schema `ALTER DEFAULT PRIVILEGES … REVOKE` no longer erases global
+  defaults.** `ALTER DEFAULT PRIVILEGES IN SCHEMA private REVOKE … FROM anon`
+  also removed a global (no `IN SCHEMA`) `GRANT … TO anon`, so RLS005 missed
+  tables created afterwards in every schema. PostgreSQL keeps the two apart.
 
 ## [0.3.0] - 2026-07-20
 

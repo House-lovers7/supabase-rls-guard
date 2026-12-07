@@ -251,9 +251,11 @@ function applyStatement(state: SchemaState, stmt: Statement): void {
       } else {
         const defaultPrivileges: DefaultPrivilegeState[] = []
         for (const dp of state.defaultPrivileges) {
+          // Global (no IN SCHEMA) and per-schema defaults are separate entries in
+          // PostgreSQL: a per-schema REVOKE cannot take away a global grant.
           const sameScope =
             (dp.schemas.length === 0 && stmt.schemas.length === 0) ||
-            dp.schemas.every((s) => stmt.schemas.includes(s))
+            (dp.schemas.length > 0 && dp.schemas.every((s) => stmt.schemas.includes(s)))
           if (!sameScope) {
             defaultPrivileges.push(dp)
             continue

@@ -456,6 +456,21 @@ describe('#21 GRANT/REVOKE semantics', () => {
     )
     expect(hasRule(f, 'RLS005')).toBe(false)
   })
+  it('a per-schema ADP REVOKE leaves the global default grant in place', async () => {
+    const sql = [
+      'alter default privileges grant select on tables to anon;',
+      'alter default privileges in schema private revoke select on tables from anon;',
+      'create table public.posts (id uuid);',
+    ].join('\n')
+    expect(hasRule(await analyze(sql, { backend: 'libpg' }), 'RLS005')).toBe(true)
+    expect(hasRule(await analyze(sql, { backend: 'regex' }), 'RLS005')).toBe(true)
+  })
+  it('a per-schema ADP REVOKE still removes the same schema grant', async () => {
+    const f = await analyze(
+      'alter default privileges in schema public grant select on tables to anon; alter default privileges in schema public revoke select on tables from anon; create table public.posts (id uuid);',
+    )
+    expect(hasRule(f, 'RLS005')).toBe(false)
+  })
   it('ADP is detected by both parser backends', async () => {
     const sql =
       'alter default privileges in schema public grant select on tables to anon; create table public.posts (id uuid);'
