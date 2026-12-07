@@ -77,6 +77,12 @@ export interface PolicyInfo {
   authFns: AuthFnRef[]
   referencesUserMetadata: boolean
   loc: SourceLocation
+  /** Location of the statement that last set USING. Absent → `loc` (the CREATE POLICY). */
+  usingLoc?: SourceLocation
+  /** Location of the statement that last set WITH CHECK. Absent → `loc` (the CREATE POLICY). */
+  checkLoc?: SourceLocation
+  /** Location of the statement that last set the role list. Absent → `loc` (the CREATE POLICY). */
+  rolesLoc?: SourceLocation
 }
 
 interface Base {

@@ -1,4 +1,11 @@
-import type { Finding, PolicyCommand, PolicyInfo, Rule, SchemaState } from '../core/types.js'
+import type {
+  Finding,
+  PolicyCommand,
+  PolicyInfo,
+  Rule,
+  SchemaState,
+  SourceLocation,
+} from '../core/types.js'
 import { finding, isAllowlisted, SUPABASE_RLS_DOCS, splinterDocs } from './util.js'
 
 const DML_COMMANDS: PolicyCommand[] = ['select', 'insert', 'update', 'delete']
@@ -12,6 +19,35 @@ function* livePolicies(state: SchemaState): Generator<PolicyInfo> {
 
 function appliesToUntrusted(roles: string[]): boolean {
   return roles.includes('anon') || roles.includes('public')
+}
+
+function sameLine(a: SourceLocation, b: SourceLocation): boolean {
+  return a.file === b.file && a.line === b.line
+}
+
+/**
+ * Where to report a per-clause problem. A finding is anchored to the statement
+ * that set the offending clause (CREATE POLICY or a later ALTER POLICY), so a
+ * suppression on one file cannot hide a risk introduced in another. When both
+ * clauses are bad and were set by the same statement, report once (USING first).
+ */
+function clauseSites(
+  p: PolicyInfo,
+  usingBad: boolean,
+  checkBad: boolean,
+): { clause: 'using' | 'check'; loc: SourceLocation }[] {
+  const usingAt = p.usingLoc ?? p.loc
+  const checkAt = p.checkLoc ?? p.loc
+  if (usingBad && checkBad) {
+    if (sameLine(usingAt, checkAt)) return [{ clause: 'using', loc: usingAt }]
+    return [
+      { clause: 'using', loc: usingAt },
+      { clause: 'check', loc: checkAt },
+    ]
+  }
+  if (usingBad) return [{ clause: 'using', loc: usingAt }]
+  if (checkBad) return [{ clause: 'check', loc: checkAt }]
+  return []
 }
 
 /** RLS006 — a permissive policy whose predicate is always true (`USING (true)`). */
@@ -35,19 +71,21 @@ export const policyUsingTrue: Rule = {
       if (!dangerousUsing && !dangerousCheck) continue
       if (isAllowlisted(config, p.schema, p.table)) continue
       const untrusted = appliesToUntrusted(p.roles)
-      const clause = dangerousUsing ? 'USING (true)' : 'WITH CHECK (true)'
-      findings.push(
-        finding({
-          ruleId: 'RLS006',
-          ruleName: 'rls_policy_always_true',
-          severity: untrusted ? 'critical' : 'warning',
-          target: `${p.schema}.${p.table}`,
-          message: `Policy "${p.name}" on ${p.schema}.${p.table} is permissive with ${clause}${untrusted ? ' for anon/public' : ''} — it grants unrestricted access and defeats RLS.`,
-          fix: 'Replace the always-true predicate with a real condition, e.g. USING ((select auth.uid()) = user_id).',
-          docs: splinterDocs('0024_permissive_rls_policy'),
-          loc: p.loc,
-        }),
-      )
+      for (const site of clauseSites(p, dangerousUsing, dangerousCheck)) {
+        const clause = site.clause === 'using' ? 'USING (true)' : 'WITH CHECK (true)'
+        findings.push(
+          finding({
+            ruleId: 'RLS006',
+            ruleName: 'rls_policy_always_true',
+            severity: untrusted ? 'critical' : 'warning',
+            target: `${p.schema}.${p.table}`,
+            message: `Policy "${p.name}" on ${p.schema}.${p.table} is permissive with ${clause}${untrusted ? ' for anon/public' : ''} — it grants unrestricted access and defeats RLS.`,
+            fix: 'Replace the always-true predicate with a real condition, e.g. USING ((select auth.uid()) = user_id).',
+            docs: splinterDocs('0024_permissive_rls_policy'),
+            loc: site.loc,
+          }),
+        )
+      }
     }
     return findings
   },
@@ -74,7 +112,7 @@ export const policyMissingRole: Rule = {
           message: `Policy "${p.name}" on ${p.schema}.${p.table} has no TO clause, so it applies to every role (including anon) and is evaluated on every request.`,
           fix: 'Add a role, e.g. CREATE POLICY ... TO authenticated USING (...).',
           docs: SUPABASE_RLS_DOCS,
-          loc: p.loc,
+          loc: p.rolesLoc ?? p.loc,
         }),
       )
     }
@@ -124,19 +162,25 @@ export const policyReferencesUserMetadata: Rule = {
   evaluate({ state }) {
     const findings: Finding[] = []
     for (const p of livePolicies(state)) {
-      if (!p.referencesUserMetadata) continue
-      findings.push(
-        finding({
-          ruleId: 'RLS009',
-          ruleName: 'rls_references_user_metadata',
-          severity: 'critical',
-          target: `${p.schema}.${p.table}`,
-          message: `Policy "${p.name}" on ${p.schema}.${p.table} references user_metadata, which users can change via updateUser() — this is trivially bypassable privilege escalation.`,
-          fix: 'Use app_metadata or a dedicated roles table instead of user_metadata / raw_user_meta_data.',
-          docs: splinterDocs('0015_rls_references_user_metadata'),
-          loc: p.loc,
-        }),
+      const sites = clauseSites(
+        p,
+        p.usingExpr.referencesUserMetadata,
+        p.checkExpr.referencesUserMetadata,
       )
+      for (const site of sites) {
+        findings.push(
+          finding({
+            ruleId: 'RLS009',
+            ruleName: 'rls_references_user_metadata',
+            severity: 'critical',
+            target: `${p.schema}.${p.table}`,
+            message: `Policy "${p.name}" on ${p.schema}.${p.table} references user_metadata, which users can change via updateUser() — this is trivially bypassable privilege escalation.`,
+            fix: 'Use app_metadata or a dedicated roles table instead of user_metadata / raw_user_meta_data.',
+            docs: splinterDocs('0015_rls_references_user_metadata'),
+            loc: site.loc,
+          }),
+        )
+      }
     }
     return findings
   },

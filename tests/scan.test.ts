@@ -252,3 +252,69 @@ describe('#33 paths outside cwd', () => {
     })
   })
 })
+
+describe('policy findings point at the statement that set the risky clause', () => {
+  const TABLE =
+    'create table public.t (id uuid primary key);\nalter table public.t enable row level security;\n'
+  const DISABLE_FILE = '-- rls-guard-disable-file\n'
+
+  async function scanFiles(files: Record<string, string>) {
+    return withTmpDir(async (dir) => {
+      for (const [name, content] of Object.entries(files)) {
+        await writeFile(join(dir, name), content)
+      }
+      return scan({ path: dir })
+    })
+  }
+
+  it('reports RLS006 at the ALTER POLICY that made USING always true', async () => {
+    const result = await scanFiles({
+      '001.sql': `${DISABLE_FILE}${TABLE}create policy p on public.t for select to authenticated using (auth.uid() = id);\n`,
+      '002.sql': 'alter policy p on public.t using (true);\n',
+    })
+    const hits = result.findings.filter((f) => f.ruleId === 'RLS006')
+    expect(hits).toHaveLength(1)
+    expect(hits[0]?.loc.file).toBe('002.sql')
+  })
+
+  it('keeps RLS006 at the CREATE POLICY when a suppressed ALTER only changes roles', async () => {
+    const result = await scanFiles({
+      '001.sql': `${TABLE}create policy p on public.t for select to anon using (true);\n`,
+      '002.sql': `${DISABLE_FILE}alter policy p on public.t to authenticated;\n`,
+    })
+    const hits = result.findings.filter((f) => f.ruleId === 'RLS006')
+    expect(hits).toHaveLength(1)
+    expect(hits[0]?.loc.file).toBe('001.sql')
+  })
+
+  it('reports RLS007 at the ALTER POLICY that widened the roles to public', async () => {
+    const result = await scanFiles({
+      '001.sql': `${DISABLE_FILE}${TABLE}create policy p on public.t for select to authenticated using (auth.uid() = id);\n`,
+      '002.sql': 'alter policy p on public.t to public;\n',
+    })
+    const hits = result.findings.filter((f) => f.ruleId === 'RLS007')
+    expect(hits).toHaveLength(1)
+    expect(hits[0]?.loc.file).toBe('002.sql')
+  })
+
+  it('reports USING and WITH CHECK separately when different statements set them', async () => {
+    const result = await scanFiles({
+      '001.sql': `${TABLE}create policy p on public.t for update to authenticated using (auth.uid() = id) with check (auth.uid() = id);\n`,
+      '002.sql': 'alter policy p on public.t using (true);\n',
+      '003.sql': 'alter policy p on public.t with check (true);\n',
+    })
+    const hits = result.findings.filter((f) => f.ruleId === 'RLS006')
+    expect(hits.map((f) => f.loc.file).sort()).toEqual(['002.sql', '003.sql'])
+  })
+
+  it('reports RLS009 at the ALTER POLICY that introduced user_metadata', async () => {
+    const result = await scanFiles({
+      '001.sql': `${DISABLE_FILE}${TABLE}create policy p on public.t for select to authenticated using (auth.uid() = id);\n`,
+      '002.sql':
+        "alter policy p on public.t using ((auth.jwt() -> 'user_metadata' ->> 'role') = 'admin');\n",
+    })
+    const hits = result.findings.filter((f) => f.ruleId === 'RLS009')
+    expect(hits).toHaveLength(1)
+    expect(hits[0]?.loc.file).toBe('002.sql')
+  })
+})

@@ -48,6 +48,12 @@ but unstated premises, and the tool gave no sign of either. See
   defaults.** `ALTER DEFAULT PRIVILEGES IN SCHEMA private REVOKE … FROM anon`
   also removed a global (no `IN SCHEMA`) `GRANT … TO anon`, so RLS005 missed
   tables created afterwards in every schema. PostgreSQL keeps the two apart.
+- **RLS006, RLS007 and RLS009 now point at the statement that set the risky
+  clause.** They were always reported at the `CREATE POLICY`, so a file-wide
+  suppression on the migration that created a safe policy also hid a later
+  `ALTER POLICY … USING (true)` (or `TO public`, or a `user_metadata` check) in
+  another file. When `USING` and `WITH CHECK` were made unsafe by different
+  statements, RLS006 / RLS009 now report each clause at its own location.
 
 ## [0.3.0] - 2026-07-20
 
