@@ -103,6 +103,28 @@ describe('parseSuppressions', () => {
     expect(isSuppressed(sup, 'RLS001', 2)).toBe(false)
     expect(sup.problems).toHaveLength(1)
   })
+
+  it('keeps line numbers right across many comments', () => {
+    const sup = parseSuppressions(
+      [
+        '-- header', // 1
+        'create table public.a (id int); -- rls-guard-disable-line RLS001', // 2
+        '/*', // 3
+        '  rls-guard-disable-next-line RLS002', // 4
+        '*/', // 5
+        'create table public.b (id int);', // 6
+        "select '-- not a comment';", // 7
+        '-- rls-guard-disable-next-line RLS004 -- reason', // 8
+        'create table public.c (secret text);', // 9
+        '-- rls-guard-disable-next-line nope', // 10
+      ].join('\n'),
+    )
+    expect(isSuppressed(sup, 'RLS001', 2)).toBe(true)
+    expect(isSuppressed(sup, 'RLS002', 6)).toBe(true)
+    expect(isSuppressed(sup, 'RLS004', 9)).toBe(true)
+    expect(isSuppressed(sup, 'RLS001', 11)).toBe(false)
+    expect(sup.problems.map((p) => p.line)).toEqual([10])
+  })
 })
 
 describe('parseUserConfig', () => {

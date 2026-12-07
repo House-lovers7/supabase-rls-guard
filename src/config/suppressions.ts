@@ -83,11 +83,11 @@ function problemMessage(directive: string, unknown: string[]): string {
   return `${directive}: ${words} ${verb} and suppress nothing. List rule ids like RLS001 (comma or space separated) and put any reason after "--".`
 }
 
-/** Number of `\n` in `content` before `offset`. */
-function newlinesBefore(content: string, offset: number): number {
+/** Number of `\n` in `content` within `[from, to)`. */
+function newlinesBetween(content: string, from: number, to: number): number {
   let count = 0
-  let at = content.indexOf('\n')
-  while (at !== -1 && at < offset) {
+  let at = content.indexOf('\n', from)
+  while (at !== -1 && at < to) {
     count++
     at = content.indexOf('\n', at + 1)
   }
@@ -100,9 +100,15 @@ export function parseSuppressions(
 ): FileSuppressions {
   const result: FileSuppressions = { file: null, line: new Map(), problems: [] }
 
+  // Comments come in file order, so count lines from the previous comment
+  // instead of from the top of the file each time.
+  let countedTo = 0
+  let linesBefore = 0
   for (const comment of lexSql(content).comments) {
     const body = content.slice(comment.start, comment.end)
-    const firstLine = newlinesBefore(content, comment.start) + 1
+    linesBefore += newlinesBetween(content, countedTo, comment.start)
+    countedTo = comment.start
+    const firstLine = linesBefore + 1
     const pieces = body.split('\n')
     // The line the comment ends on (the closing line of a multi-line block).
     const lastLine = firstLine + pieces.length - 1
